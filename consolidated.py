@@ -12,27 +12,40 @@ uploaded_file = st.file_uploader("Upload Excel file", type=["xlsx", "xls"])
 
 if uploaded_file is not None:
     try:
-        # Read all sheets
         all_sheets = pd.read_excel(uploaded_file, sheet_name=None)
-
         sheet_names = list(all_sheets.keys())
         st.success(f"Found {len(sheet_names)} sheet(s): {', '.join(sheet_names)}")
 
-        # Combine all sheets into one dataframe
-        combined_df = pd.concat(
-            [df.assign(Source_Sheet=name) for name, df in all_sheets.items()],
-            ignore_index=True
+        # Preserve first-seen order of columns across sheets (no alphabetical sorting)
+        all_columns = []
+        for df in all_sheets.values():
+            for col in df.columns:
+                if col not in all_columns:
+                    all_columns.append(col)
+
+        columns_to_drop = st.multiselect(
+            "Select column(s) to drop from all tabs before consolidating",
+            options=all_columns
         )
+
+        cleaned_sheets = {
+            name: df.drop(
+                columns=[col for col in ["Source_Sheet", "source_sheet"] if col in df.columns] + columns_to_drop,
+                errors="ignore"
+            )
+            for name, df in all_sheets.items()
+        }
+
+        combined_df = pd.concat(cleaned_sheets.values(), ignore_index=True)
 
         st.subheader("Preview of Consolidated Data")
         st.dataframe(combined_df, use_container_width=True)
 
-        # Prepare downloadable Excel file
         output = BytesIO()
         with pd.ExcelWriter(output, engine="openpyxl") as writer:
             combined_df.to_excel(writer, index=False, sheet_name="Consolidated")
-            for name, df in all_sheets.items():
-                df.to_excel(writer, index=False, sheet_name=name[:31])  # Excel sheet name limit
+            for name, df in cleaned_sheets.items():
+                df.to_excel(writer, index=False, sheet_name=name[:31])
 
         output.seek(0)
 
